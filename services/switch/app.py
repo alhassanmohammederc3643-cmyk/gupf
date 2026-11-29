@@ -1,7 +1,7 @@
 """Core switch: routing across rails, ISO 20022 message handling, request-to-pay,
 agent-policy and fraud gates, settlement via the ledger. Rails are simulated adapters."""
 from __future__ import annotations
-import os, sqlite3, time, threading
+import json, os, sqlite3, time, threading
 from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -10,6 +10,7 @@ from gupf_common.models import (Party, RTP, RTPRequest, TransferRequest, Transfe
 from gupf_common import fraud as fraud_mod
 from gupf_common import policy as policy_mod
 from gupf_common import policy_store as _ps
+from gupf_common import offline as offline_mod, papss as papss_mod, programmable as programmable_mod
 
 import httpx
 from contextlib import contextmanager
@@ -30,6 +31,9 @@ CREATE TABLE IF NOT EXISTS participants(
 CREATE TABLE IF NOT EXISTS rtp(
   id TEXT PRIMARY KEY, payee TEXT, amount_minor INTEGER, currency TEXT, reference TEXT,
   status TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS ecedi_vouchers(
+  id TEXT PRIMARY KEY, issuer TEXT, amount_minor INTEGER, currency TEXT,
+  conditions_json TEXT, remaining_minor INTEGER, status TEXT, created_at TEXT);
 """
 
 SEED_PARTICIPANTS = [
@@ -299,3 +303,218 @@ def fulfill_rtp(rtp_id: str, payer: Party, idem_key: Optional[str] = None):
         with db() as c:
             c.execute("UPDATE rtp SET status=? WHERE id=?", ("fulfilled" if res.status == "settled" else row["status"], rtp_id))
     return res
+
+# ---- programmable e-Cedi ---------------------------------------------------
+
+class VoucherConditionsIn(BaseModel):
+    purpose: str = ""
+    expires_at: Optional[str] = None
+    max_single_minor: Optional[int] = None
+    allowed_counterparties: list[str] = []
+
+class IssueVoucherIn(BaseModel):
+    issuer: Party
+    amount_minor: int
+    currency: str = "GHS"
+    conditions: VoucherConditionsIn = VoucherConditionsIn()
+
+class RedeemVoucherIn(BaseModel):
+    redeemer: Party
+    amount_minor: int
+    purpose: str = ""
+
+@app.post("/ecedi/issue", status_code=201)
+def issue_voucher(v: IssueVoucherIn):
+    vid = new_id("ecv")
+    acct = f"ecedi:voucher:{vid}"
+    _ledger("POST", "/accounts", json={"id": acct, "owner": "Programmable e-Cedi voucher",
+                                       "kind": "ecedi", "currency": v.currency})
+    entry = _ledger("POST", "/entries", json={
+        "idem_key": f"ecedi_issue_{vid}",
+        "meta": f"issue voucher {vid} from {v.issuer.id}",
+        "lines": [{"account_id": v.issuer.id, "direction": "debit", "amount_minor": v.amount_minor},
+                  {"account_id": acct, "direction": "credit", "amount_minor": v.amount_minor}]})
+    with db() as c:
+        c.execute("INSERT INTO ecedi_vouchers VALUES (?,?,?,?,?,?,?,?)",
+                  (vid, v.issuer.id, v.amount_minor, v.currency,
+                   v.conditions.model_dump_json(), v.amount_minor, "active", now_iso()))
+    return {"voucher_id": vid, "account_id": acct, "amount_minor": v.amount_minor,
+            "remaining_minor": v.amount_minor, "status": "active",
+            "conditions": v.conditions.model_dump(), "ledger_entry_id": entry["entry_id"]}
+
+def _voucher_row(vid: str):
+    with db() as c:
+        row = c.execute("SELECT * FROM ecedi_vouchers WHERE id=?", (vid,)).fetchone()
+    if not row:
+        raise HTTPException(404, "unknown voucher")
+    return row
+
+@app.get("/ecedi/{voucher_id}")
+def get_voucher(voucher_id: str):
+    r = _voucher_row(voucher_id)
+    return {"voucher_id": r["id"], "issuer": r["issuer"], "amount_minor": r["amount_minor"],
+            "remaining_minor": r["remaining_minor"], "status": r["status"],
+            "conditions": json.loads(r["conditions_json"])}
+
+@app.post("/ecedi/{voucher_id}/redeem")
+def redeem_voucher(voucher_id: str, r: RedeemVoucherIn):
+    row = _voucher_row(voucher_id)
+    if row["status"] != "active":
+        raise HTTPException(409, f"voucher is {row['status']}")
+    conds = json.loads(row["conditions_json"])
+    ok, why = programmable_mod.check_redeem(conds, r.amount_minor, r.redeemer.id, r.purpose, now_iso())
+    if not ok:
+        raise HTTPException(409, why)
+    if r.amount_minor > row["remaining_minor"]:
+        raise HTTPException(409, "amount exceeds remaining value")
+    acct = f"ecedi:voucher:{voucher_id}"
+    idem = f"ecedi_redeem_{voucher_id}_{row['remaining_minor']}"
+    entry = _ledger("POST", "/entries", json={
+        "idem_key": idem,
+        "meta": f"redeem voucher {voucher_id} by {r.redeemer.id}",
+        "lines": [{"account_id": acct, "direction": "debit", "amount_minor": r.amount_minor},
+                  {"account_id": r.redeemer.id, "direction": "credit", "amount_minor": r.amount_minor}]})
+    if entry.get("duplicate"):
+        return {"voucher_id": voucher_id, "status": "already_redeemed", "entry_id": entry["entry_id"]}
+    remaining = row["remaining_minor"] - r.amount_minor
+    status = "redeemed" if remaining == 0 else "active"
+    with db() as c:
+        c.execute("UPDATE ecedi_vouchers SET remaining_minor=?, status=? WHERE id=?",
+                  (remaining, status, voucher_id))
+    return {"voucher_id": voucher_id, "remaining_minor": remaining, "status": status,
+            "entry_id": entry["entry_id"]}
+
+@app.post("/ecedi/{voucher_id}/expire")
+def expire_voucher(voucher_id: str):
+    row = _voucher_row(voucher_id)
+    if row["status"] != "active":
+        raise HTTPException(409, f"voucher is {row['status']}")
+    acct = f"ecedi:voucher:{voucher_id}"
+    entry = _ledger("POST", "/entries", json={
+        "idem_key": f"ecedi_expire_{voucher_id}",
+        "meta": f"expire voucher {voucher_id}, return to issuer",
+        "lines": [{"account_id": acct, "direction": "debit", "amount_minor": row["remaining_minor"]},
+                  {"account_id": row["issuer"], "direction": "credit", "amount_minor": row["remaining_minor"]}]})
+    with db() as c:
+        c.execute("UPDATE ecedi_vouchers SET remaining_minor=0, status='expired' WHERE id=?", (voucher_id,))
+    return {"voucher_id": voucher_id, "status": "expired",
+            "returned_minor": row["remaining_minor"], "entry_id": entry["entry_id"]}
+
+# ---- PAPSS cross-border ----------------------------------------------------
+
+class PapssQuoteIn(BaseModel):
+    amount_minor: int
+    source_currency: str = "GHS"
+    target_currency: str = "NGN"
+
+class PapssSendIn(BaseModel):
+    debtor: Party
+    creditor: Party
+    amount_minor: int
+    source_currency: str = "GHS"
+    target_currency: str = "NGN"
+    purpose: str = "P2P"
+
+@app.post("/papss/quote")
+def papss_quote(q: PapssQuoteIn):
+    try:
+        return papss_mod.quote(q.amount_minor, q.source_currency, q.target_currency)
+    except papss_mod.UnknownCorridor as e:
+        raise HTTPException(400, f"unknown corridor {e}")
+
+def _ensure_fx_account(ccy: str):
+    acct = f"papss:fx:{ccy}"
+    try:
+        _ledger("GET", f"/accounts/{acct}")
+    except HTTPException:
+        _ledger("POST", "/accounts", json={"id": acct, "owner": f"PAPSS fx float {ccy}",
+                                           "kind": "settlement", "currency": ccy})
+    return acct
+
+@app.post("/papss/send")
+def papss_send(p: PapssSendIn):
+    if not papss_mod.check_purpose(p.purpose):
+        raise HTTPException(400, "purpose not a PAPSS purpose code")
+    try:
+        q = papss_mod.quote(p.amount_minor, p.source_currency, p.target_currency)
+    except papss_mod.UnknownCorridor as e:
+        raise HTTPException(400, f"unknown corridor {e}")
+    tr = {"debtor": p.debtor.id, "creditor": p.creditor.id, "amount_minor": p.amount_minor,
+          "rail": "papss", "initiated_by": "human", "agent_id": ""}
+    fr = _fraud_score(tr)
+    tid = new_id("xpapss")
+    if fr["band"] == "high":
+        with db() as c:
+            c.execute("INSERT INTO transfers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (tid, f"papss_{tid}", p.debtor.id, p.creditor.id, p.amount_minor,
+                       f"{p.source_currency}>{p.target_currency}", "papss", "rejected",
+                       f"fraud_{fr['score']}_{fr['band']}", "", "", now_iso(), "human", ""))
+        return {"transfer_id": tid, "status": "rejected", "reason": f"fraud_{fr['band']}", "fraud": fr}
+    fx_src = _ensure_fx_account(p.source_currency)
+    fx_tgt = _ensure_fx_account(p.target_currency)
+    leg1 = _ledger("POST", "/entries", json={
+        "idem_key": f"papss_out_{tid}",
+        "meta": f"papss leg 1 {p.debtor.id} -> fx {p.source_currency}",
+        "lines": [{"account_id": p.debtor.id, "direction": "debit", "amount_minor": p.amount_minor + q["fee_minor"]},
+                  {"account_id": fx_src, "direction": "credit", "amount_minor": p.amount_minor + q["fee_minor"]}]})
+    leg2 = _ledger("POST", "/entries", json={
+        "idem_key": f"papss_in_{tid}",
+        "meta": f"papss leg 2 fx {p.target_currency} -> {p.creditor.id}",
+        "lines": [{"account_id": fx_tgt, "direction": "debit", "amount_minor": q["converted_minor"]},
+                  {"account_id": p.creditor.id, "direction": "credit", "amount_minor": q["converted_minor"]}]})
+    with db() as c:
+        c.execute("INSERT INTO transfers VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (tid, f"papss_{tid}", p.debtor.id, p.creditor.id, p.amount_minor,
+                   f"{p.source_currency}>{p.target_currency}", "papss", "settled", "papss_settled",
+                   "", leg1["entry_id"], now_iso(), "human", ""))
+    return {"transfer_id": tid, "status": "settled", "quote": q, "fraud": fr,
+            "leg1_entry_id": leg1["entry_id"], "leg2_entry_id": leg2["entry_id"]}
+
+# ---- offline wallets -------------------------------------------------------
+
+def _offline_wallet() -> offline_mod.OfflineWallet:
+    return offline_mod.OfflineWallet(os.environ.get("GUPF_OFFLINE_KEY", "dev-offline-key"))
+
+OFFLINE_POOL = "ecedi:offline:pool"
+
+class OfflineIssueIn(BaseModel):
+    wallet: Party
+    amount_minor: int
+    ttl_seconds: int = 7 * 86400
+
+class OfflineRedeemIn(BaseModel):
+    token: str
+    payee: Party
+
+@app.post("/offline/issue", status_code=201)
+def offline_issue(v: OfflineIssueIn):
+    try:
+        _ledger("GET", f"/accounts/{OFFLINE_POOL}")
+    except HTTPException:
+        _ledger("POST", "/accounts", json={"id": OFFLINE_POOL, "owner": "Offline e-Cedi pool",
+                                           "kind": "ecedi", "currency": "GHS"})
+    vch = _offline_wallet().issue(v.wallet.id, v.amount_minor, ttl_seconds=v.ttl_seconds)
+    _ledger("POST", "/entries", json={
+        "idem_key": f"offline_issue_{vch['voucher_id']}",
+        "meta": f"offline voucher {vch['voucher_id']} from {v.wallet.id}",
+        "lines": [{"account_id": v.wallet.id, "direction": "debit", "amount_minor": v.amount_minor},
+                  {"account_id": OFFLINE_POOL, "direction": "credit", "amount_minor": v.amount_minor}]})
+    return {"voucher_id": vch["voucher_id"], "token": vch["token"],
+            "amount_minor": v.amount_minor, "expires_at": vch["expires_at"]}
+
+@app.post("/offline/redeem")
+def offline_redeem(r: OfflineRedeemIn):
+    try:
+        plan = _offline_wallet().redeem_plan(r.token, r.payee.id)
+    except offline_mod.InvalidVoucher as e:
+        raise HTTPException(400, str(e))
+    entry = _ledger("POST", "/entries", json={
+        "idem_key": plan["idem_key"],
+        "meta": f"offline redeem {plan['voucher_id']} to {r.payee.id}",
+        "lines": [{"account_id": OFFLINE_POOL, "direction": "debit", "amount_minor": plan["amount_minor"]},
+                  {"account_id": r.payee.id, "direction": "credit", "amount_minor": plan["amount_minor"]}]})
+    if entry.get("duplicate"):
+        return {"voucher_id": plan["voucher_id"], "status": "already_redeemed",
+                "payee": r.payee.id, "entry_id": entry["entry_id"]}
+    return {"voucher_id": plan["voucher_id"], "status": "settled", "payee": r.payee.id,
+            "amount_minor": plan["amount_minor"], "entry_id": entry["entry_id"]}

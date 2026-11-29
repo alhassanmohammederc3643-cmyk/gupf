@@ -93,3 +93,12 @@ Amounts are integer pesewas (GHS minor units): 100000 = GHS 1,000.00.
   the fabric routes, it does not replace the central bank.
 
 See `docs/blueprint.md` for the full picture and the phased path.
+
+## Phases shipped
+
+- **Phase 0/1 - foundation**: ledger, switch, routing, ISO 20022, agent policy engine, fraud scoring, request-to-pay.
+- **Phase 2 - participants and flows**: participant simulator (`python scripts/simulate.py`), P2P and P2B flows, value-conservation checks.
+- **Phase 3 - programmable money + cross-border**: conditional e-Cedi vouchers (`/ecedi/issue|redeem|expire`: purpose locks, per-spend caps, counterparty allow-lists, expiry), PAPSS corridors (`/papss/quote|send`: FX legs, purpose codes, two-leg settlement).
+- **Phase 4 - offline + hardening**: offline wallets (`/offline/issue|redeem`): HMAC-signed carry vouchers, escrowed pool, ledger idempotency defeats double spend.
+
+Everything is still a reference implementation: rails simulated, plumbing real.
