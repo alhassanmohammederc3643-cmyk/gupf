@@ -1,0 +1,30 @@
+services:
+  ledger:
+    build: .
+    command: uvicorn services.ledger.app:app --host 0.0.0.0 --port 8000
+    environment: [LEDGER_DB=/data/ledger.db]
+    volumes: [gupf-data:/data]
+    ports: ["8000:8000"]
+  switch:
+    build: .
+    command: uvicorn services.switch.app:app --host 0.0.0.0 --port 8001
+    environment:
+      - LEDGER_URL=http://ledger:8000
+      - POLICY_URL=http://agent-policy:8002
+      - FRAUD_URL=http://fraud:8003
+      - SWITCH_DB=/data/switch.db
+    volumes: [gupf-data:/data]
+    depends_on: [ledger, agent-policy, fraud]
+    ports: ["8001:8001"]
+  agent-policy:
+    build: .
+    command: uvicorn services.agent_policy.app:app --host 0.0.0.0 --port 8002
+    environment: [POLICY_DB=/data/policy.db]
+    volumes: [gupf-data:/data]
+    ports: ["8002:8002"]
+  fraud:
+    build: .
+    command: uvicorn services.fraud.app:app --host 0.0.0.0 --port 8003
+    ports: ["8003:8003"]
+volumes:
+  gupf-data:

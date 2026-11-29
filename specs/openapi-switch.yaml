@@ -1,0 +1,40 @@
+openapi: 3.1.0
+info:
+  title: GUPF Switch API
+  version: 0.1.0
+paths:
+  /transfers:
+    post:
+      summary: Initiate a transfer on the best rail (or an overridden one)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [debtor, creditor, amount_minor]
+              properties:
+                debtor:
+                  type: object
+                  properties: {scheme: {type: string, enum: [bank, wallet, ecedi]}, id: {type: string}}
+                creditor:
+                  type: object
+                  properties: {scheme: {type: string, enum: [bank, wallet, ecedi]}, id: {type: string}}
+                amount_minor: {type: integer}
+                currency: {type: string, default: GHS}
+                rail: {type: string, enum: [gip, ghanapay, mmi, ecedi]}
+                idem_key: {type: string}
+                initiated_by: {type: string, enum: [human, agent]}
+                agent_id: {type: string}
+      responses:
+        "200": {description: TransferResult (settled | pending | rejected)}
+  /transfers/{id}/approve:
+    post:
+      summary: Release or reverse a pending agent-initiated transfer
+      responses:
+        "200": {description: TransferResult}
+  /request-to-pay:
+    post: {summary: Create a request-to-pay, responses: {"201": {description: RTP}}}
+  /request-to-pay/{id}/fulfill:
+    post: {summary: Pay an open request-to-pay, responses: {"200": {description: TransferResult}}}
+  /participants:
+    get: {summary: Seeded banks, wallets and e-Cedi floats, responses: {"200": {description: list}}}
