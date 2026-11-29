@@ -1,0 +1,15 @@
+{
+  "name": "gupf-core",
+  "version": "0.1.0",
+  "description": "Ghana Unified Payment Fabric - core switch, double-entry ledger, rail router and agent policy engine (reference implementation, zero dependencies)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,267 @@
+openapi: 3.0.3
+info:
+  title: GUPF Switch API
+  version: 0.1.0
+  description: >
+    Ghana Unified Payment Fabric - core switch contract. Participants, accounts,
+    quotes, transfers with approval flow, agent policy engine, consents and audit.
+    Amounts are integer minor units (pesewas). The sandbox in services/core
+    implements this contract in-memory; db/schema.sql is the production model.
+servers:
+  - url: http://localhost:8080
+tags: [participants, accounts, transfers, agents, system]
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      summary: Liveness and supported rails
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Health' } } } }
+
+  /participants:
+    post:
+      tags: [participants]
+      summary: Onboard a participant (bank, MMO, fintech, agent network)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ParticipantIn' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Participant' } } } }
+
+  /accounts:
+    post:
+      tags: [accounts]
+      summary: Open an account under a participant
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AccountIn' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
+
+  /accounts/{id}:
+    get:
+      tags: [accounts]
+      summary: Account detail with derived balance
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } } }
+        '404': { description: Not found }
+
+  /ledger/{accountId}:
+    get:
+      tags: [accounts]
+      summary: Derived balance plus journal entries
+      parameters: [{ name: accountId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LedgerView' } } } }
+
+  /quote:
+    post:
+      tags: [transfers]
+      summary: Rail selection, fee and settlement estimate with reasons
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/QuoteIn' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Quote' } } } }
+
+  /transfers:
+    post:
+      tags: [transfers]
+      summary: Initiate a transfer (optionally agent-initiated)
+      description: >
+        Routed automatically, screened by the fraud hook, and when agentId is
+        present evaluated against the agent policy engine. Posts immediately
+        (201) when allowed, parks for owner approval (202) above the
+        auto-approve threshold, or is denied (403) with reasons.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TransferIn' } } } }
+      responses:
+        '201': { description: Posted, content: { application/json: { schema: { $ref: '#/components/schemas/TransferResult' } } } }
+        '202': { description: Pending owner approval, content: { application/json: { schema: { $ref: '#/components/schemas/TransferResult' } } } }
+        '402': { description: Insufficient funds }
+        '403': { description: Denied by policy or fraud screening }
+
+  /transfers/{id}:
+    get:
+      tags: [transfers]
+      summary: Transfer state
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Transfer' } } } }
+        '404': { description: Not found }
+
+  /transfers/{id}/approve:
+    post:
+      tags: [transfers]
+      summary: Owner approves a pending transfer (posts it)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { approver: { type: string } } } } } }
+      responses:
+        '200': { description: Posted, content: { application/json: { schema: { $ref: '#/components/schemas/Transfer' } } } }
+        '400': { description: Not pending }
+
+  /transfers/{id}/reject:
+    post:
+      tags: [transfers]
+      summary: Owner rejects a pending transfer
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }
+      responses:
+        '200': { description: Rejected, content: { application/json: { schema: { $ref: '#/components/schemas/Transfer' } } } }
+
+  /agents:
+    post:
+      tags: [agents]
+      summary: Register an AI agent with a policy envelope
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentIn' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Agent' } } } }
+
+  /agents/{id}:
+    get:
+      tags: [agents]
+      summary: Agent detail including live policy
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Agent' } } } }
+        '404': { description: Not found }
+
+  /agents/{id}/policy:
+    put:
+      tags: [agents]
+      summary: Update the policy envelope (owner only)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Policy' } } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Agent' } } } }
+
+  /agents/{id}/kill:
+    post:
+      tags: [agents]
+      summary: Kill switch - freeze (or unfreeze) an agent instantly
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { on: { type: boolean, default: true } } } } } }
+      responses:
+        '200': { description: Updated, content: { application/json: { schema: { $ref: '#/components/schemas/Agent' } } } }
+
+  /audit:
+    get:
+      tags: [system]
+      summary: Recent audit events (role-scoped in production)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } } } } }
+
+components:
+  schemas:
+    Health:
+      type: object
+      properties:
+        status: { type: string, example: ok }
+        rails: { type: array, items: { type: string, enum: [GIP, GHANAPAY, MMI, ECEDI, RTGS, PAPSS] } }
+    ParticipantIn:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [central_bank, bank, savings_loans, rural_bank, mmo, fintech, agent_network, processor] }
+        settlement: { type: string, enum: [direct, sponsored], default: direct }
+    Participant:
+      allOf: [{ $ref: '#/components/schemas/ParticipantIn' }, { type: object, properties: { id: { type: string }, createdAt: { type: string, format: date-time } } }]
+    AccountIn:
+      type: object
+      required: [type]
+      properties:
+        participantId: { type: string }
+        type: { type: string, enum: [bank, wallet, ecedi, agent_float, settlement, escrow] }
+        currency: { type: string, default: GHS }
+        holder: { type: string }
+        overdraftAllowed: { type: boolean, default: false }
+    Account:
+      type: object
+      properties:
+        id: { type: string }
+        participantId: { type: string }
+        type: { type: string }
+        currency: { type: string }
+        holder: { type: string }
+        balance: { type: integer, description: Derived from journal entries, minor units }
+    QuoteIn:
+      type: object
+      required: [debtorAccountId, creditorAccountId, amount]
+      properties:
+        debtorAccountId: { type: string }
+        creditorAccountId: { type: string }
+        amount: { type: integer, minimum: 1 }
+        crossBorder: { type: boolean, default: false }
+        prefersOffline: { type: boolean, default: false }
+    Quote:
+      type: object
+      properties:
+        rail: { type: string }
+        name: { type: string }
+        feeBps: { type: integer }
+        settlesInSeconds: { type: integer }
+        reasons: { type: array, items: { type: string } }
+    TransferIn:
+      type: object
+      required: [debtorAccountId, creditorAccountId, amount]
+      properties:
+        debtorAccountId: { type: string }
+        creditorAccountId: { type: string }
+        amount: { type: integer, minimum: 1, description: Minor units (pesewas) }
+        narration: { type: string }
+        agentId: { type: string, description: Present when an AI agent initiates }
+        crossBorder: { type: boolean, default: false }
+        prefersOffline: { type: boolean, default: false }
+    Transfer:
+      type: object
+      properties:
+        id: { type: string }
+        debtorAccountId: { type: string }
+        creditorAccountId: { type: string }
+        amount: { type: integer }
+        currency: { type: string }
+        rail: { type: string }
+        status: { type: string, enum: [PENDING_APPROVAL, APPROVED, POSTED, REJECTED, REVERSED] }
+        agentId: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        postedAt: { type: string, format: date-time, nullable: true }
+    TransferResult:
+      type: object
+      properties:
+        transfer: { $ref: '#/components/schemas/Transfer' }
+        routing: { $ref: '#/components/schemas/Quote' }
+        fraud: { type: object, properties: { score: { type: number }, label: { type: string, enum: [allow, review, block] }, reasons: { type: array, items: { type: string } } } }
+        policyDecision: { type: object, nullable: true, properties: { decision: { type: string, enum: [allow, needs_approval, deny] }, reasons: { type: array, items: { type: string } } } }
+    AgentIn:
+      type: object
+      required: [ownerAccountId]
+      properties:
+        ownerAccountId: { type: string }
+        label: { type: string }
+        policy: { $ref: '#/components/schemas/Policy' }
+    Policy:
+      type: object
+      properties:
+        maxPerTx: { type: integer, description: Per-transaction cap, minor units }
+        maxDaily: { type: integer, description: Daily cumulative cap, minor units }
+        requireApprovalAbove: { type: integer, description: Above this, owner approval required }
+        allowedRails: { type: array, items: { type: string } }
+        allowedPayees: { type: array, items: { type: string }, nullable: true }
+        blockedPayees: { type: array, items: { type: string } }
+        killSwitch: { type: boolean }
+    Agent:
+      type: object
+      properties:
+        id: { type: string }
+        ownerAccountId: { type: string }
+        label: { type: string }
+        active: { type: boolean }
+        policy: { $ref: '#/components/schemas/Policy' }
+    LedgerView:
+      type: object
+      properties:
+        accountId: { type: string }
+        balance: { type: integer }
+        entries: { type: array, items: { type: object, properties: { id: { type: string }, transferId: { type: string }, direction: { type: string, enum: [debit, credit] }, amount: { type: integer }, at: { type: string, format: date-time } } } }
+    AuditEvent:
+      type: object
+      properties:
+        at: { type: string, format: date-time }
+        event: { type: string }
+        detail: { type: object }
