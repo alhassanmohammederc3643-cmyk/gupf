@@ -6,10 +6,10 @@ interoperability, instant GIP rails, biometric inclusion) extended with
 e-Cedi/tokenised money, an AI-native agentic payment layer, multi-rail
 intelligent routing, offline resilience and first-class PAPSS connectivity.
 
-This repo is the **Phase 0/1 foundation** of the plan: a runnable sandbox
-core plus the full architecture, data model, API contract and governance
-model. It is a reference implementation for builders, not a deployment of
-national infrastructure (that remains with Bank of Ghana / GhIPSS).
+This repo is the **Python reference implementation** of that plan: a runnable
+sandbox (ledger, switch, shared core) with tests for every phase. It is a
+reference for builders, not a deployment of national infrastructure (that
+remains with Bank of Ghana / GhIPSS).
 
 ## Repo map
 
@@ -21,70 +21,99 @@ docs/governance.md         Roles, liability, audit and kill-switch framework
 docs/flows.md              End-to-end flows (normal transfer, agent payment + approval,
                            offline sync, cross-border)
 docs/api/openapi.yaml      OpenAPI 3 contract for the switch, wallets and agent endpoints
-services/core              Zero-dependency Node.js switch: ledger + router + policy engine + API
-services/fraud             Stdlib-only Python fraud scoring hook (ML-shaped interface)
-docker-compose.yml         One-command sandbox: core + fraud + Postgres with schema loaded
-.github/workflows/ci.yml   Runs the test suites
+libs/gupf_common           Shared core: ISO 20022 codec, agent policy engine + store, fraud
+                           scoring, offline wallets, programmable e-Cedi, PAPSS corridors
+services/ledger            Double-entry ledger: SQLite + WAL, idempotent entries, atomic
+                           balanced posts, /reconciliation endpoint
+services/switch            Core switch: multi-rail routing (GIP / GhanaPay / MMI / e-Cedi /
+                           RTGS / PAPSS), request-to-pay, agent approvals, audit trail
+services/core              Phase 0/1 Node.js sandbox, kept for reference
+services/fraud             Phase 0/1 stdlib fraud hook (the Python switch scores in-process)
+scripts/simulate.py        Participant simulator: N participants, M flows, value conservation
+scripts/smoke.sh           End-to-end smoke test against a running stack
+docker-compose.yml         One command: ledger + switch with persistent SQLite volumes
+.github/workflows/ci.yml   Runs the Python test suite
 ```
 
 ## Quickstart
 
-No dependencies needed for the core (Node 20+) and fraud (Python 3.10+):
+Python 3.11+:
 
 ```bash
-# terminal 1
-python3 services/fraud/fraud_service.py        # fraud hook on :8090
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+pytest                            # the full suite, 40 tests
+python scripts/simulate.py 8 40   # participant simulator: flows + value conservation
+```
 
-# terminal 2
-cd services/core && npm start                  # switch API on :8080
+Run the stack locally:
 
-# tests
-cd services/core && npm test
+```bash
+LEDGER_DB=/tmp/ledger.db uvicorn services.ledger.app:app --port 8000
+LEDGER_DB=/tmp/ledger.db SWITCH_DB=/tmp/switch.db \
+LEDGER_URL=http://localhost:8000 uvicorn services.switch.app:app --port 8001
 ```
 
 Or everything at once with Docker:
 
 ```bash
-docker compose up --build
+docker compose up --build         # ledger on :8000, switch on :8001, SQLite persisted
+bash scripts/smoke.sh             # fund, pay, e-Cedi, PAPSS, reconcile - end to end
 ```
 
 ### 60-second tour
 
+Amounts are integer pesewas (GHS minor units): 100000 = GHS 1,000.00.
+
 ```bash
-# 1. participants + accounts
-curl -X POST localhost:8080/participants -d '{"name":"Demo Bank","kind":"bank"}'
-curl -X POST localhost:8080/accounts -d '{"participantId":"<bank>","type":"settlement","overdraftAllowed":true}'
-curl -X POST localhost:8080/accounts -d '{"participantId":"<bank>","type":"bank","holder":"Alice"}'
-curl -X POST localhost:8080/accounts -d '{"participantId":"<bank>","type":"wallet","holder":"Bob"}'
+# 1. seed accounts (the ledger capital account is auto-created)
+curl -X POST localhost:8000/accounts -d '{"id":"bank:gcb:main","owner":"GCB treasury","kind":"bank","opening_balance_minor":10000000}'
+curl -X POST localhost:8000/accounts -d '{"id":"wallet:ama:main","owner":"Ama","kind":"wallet","opening_balance_minor":50000}'
+curl -X POST localhost:8000/accounts -d '{"id":"wallet:kofi:main","owner":"Kofi","kind":"wallet"}'
 
-# 2. fund Alice (sandbox settlement account), then pay Bob
-curl -X POST localhost:8080/transfers -d '{"debtorAccountId":"<settlement>","creditorAccountId":"<alice>","amount":100000}'
-curl -X POST localhost:8080/transfers -d '{"debtorAccountId":"<alice>","creditorAccountId":"<bob>","amount":25000}'
+# 2. pay through the switch: routes the rail, scores fraud, writes the audit trail
+curl -X POST localhost:8001/transfers -d '{"debtor":{"scheme":"wallet","id":"wallet:ama:main"},"creditor":{"scheme":"wallet","id":"wallet:kofi:main"},"amount_minor":2500,"idem_key":"t1"}'
 
-# 3. register an AI agent with a policy envelope, then let it pay
-curl -X POST localhost:8080/agents -d '{"ownerAccountId":"<alice>","label":"MINI","policy":{"maxPerTx":50000,"requireApprovalAbove":10000}}'
-curl -X POST localhost:8080/transfers -d '{"debtorAccountId":"<alice>","creditorAccountId":"<bob>","amount":15000,"agentId":"<agent>"}'
-# -> 202 PENDING_APPROVAL (above auto-approve threshold)
-curl -X POST localhost:8080/transfers/<id>/approve -d '{"approver":"alice"}'
+# 3. request-to-pay (Ama asks Kofi first), then fulfil it
+curl -X POST localhost:8001/request-to-pay -d '{"debtor":{"scheme":"wallet","id":"wallet:kofi:main"},"creditor":{"scheme":"wallet","id":"wallet:ama:main"},"amount_minor":1200,"idem_key":"rtp1"}'
+curl -X POST localhost:8001/request-to-pay/<rtp_id>/fulfil
+
+# 4. conditional e-Cedi voucher, PAPSS corridor quote, offline issue/redeem
+curl -X POST localhost:8001/ecedi/issue  -d '{"issuer":{"scheme":"ecedi","id":"ecedi:issuer:1"},"amount_minor":20000,"conditions":{"purpose":"school_fees"}}'
+curl -X POST localhost:8001/papss/quote  -d '{"amount_minor":10000,"source_currency":"GHS","target_currency":"NGN"}'
+
+# 5. prove the books balance
+curl localhost:8000/reconciliation
 ```
 
-Amounts are integer pesewas (GHS minor units): 100000 = GHS 1,000.00.
+Agent payments: a policy rule (caps, allow-lists, approval threshold, kill
+switch) lives in `gupf_common.policy_store` or behind `POLICY_URL`. A transfer
+with `initiated_by: agent` is scored against the rule; anything above the
+auto-approve threshold returns `pending` and waits:
+
+```bash
+curl -X POST localhost:8001/transfers/<transfer_id>/approve -d '{"approved":true,"approver":"ama"}'
+```
 
 ## What is built vs specified
 
 | Piece | State |
 | --- | --- |
-| Double-entry ledger, balances, approval flow | Working + tested |
+| Double-entry ledger, balances, idempotency, reconciliation | Working + tested |
 | Multi-rail router (GIP / GhanaPay / MMI / e-Cedi / RTGS / PAPSS) | Working heuristics + tested |
-| Agent Policy Engine (caps, allow-lists, kill switch) | Working + tested |
-| Fraud scoring interface | Working heuristic stub (swap in ML) |
+| ISO 20022 (pain.001 / pacs.008 / pacs.002) | Working + tested |
+| Agent Policy Engine (caps, allow-lists, kill switch, approvals) | Working + tested |
+| Fraud scoring (in-process rules; swap for a trained model later) | Working + tested |
+| Programmable e-Cedi (conditional vouchers: purpose locks, caps, expiry) | Working + tested |
+| PAPSS cross-border corridors (quotes, FX legs, two-leg settlement) | Working + tested |
+| Offline wallets (HMAC carry vouchers, escrowed pool, double-spend-proof) | Working + tested |
 | Production schema, OpenAPI contract, governance model | Specified, ready to build against |
-| ISO 20022 parser, Mojaloop adapter, e-Cedi ledger, offline sync | Specified in blueprint; next build targets |
-| Real Mojaloop deployment | See docs/blueprint.md §8 — use upstream Mojaloop sandboxes |
+| Mojaloop adapter + real deployment | See docs/blueprint.md §8 — use upstream Mojaloop sandboxes |
 
 ## Design invariants
 
-- **The books cannot drift**: balances derive from double-entry entries.
+- **The books cannot drift**: balances derive from double-entry entries; even
+  opening balances post as capital entries, and `/reconciliation` proves it.
 - **Agents live inside envelopes**: every agent payment passes the policy
   engine; anything above the auto-approve threshold waits for a human.
 - **Every decision explains itself**: routing, policy and fraud outcomes all
@@ -100,5 +129,6 @@ See `docs/blueprint.md` for the full picture and the phased path.
 - **Phase 2 - participants and flows**: participant simulator (`python scripts/simulate.py`), P2P and P2B flows, value-conservation checks.
 - **Phase 3 - programmable money + cross-border**: conditional e-Cedi vouchers (`/ecedi/issue|redeem|expire`: purpose locks, per-spend caps, counterparty allow-lists, expiry), PAPSS corridors (`/papss/quote|send`: FX legs, purpose codes, two-leg settlement).
 - **Phase 4 - offline + hardening**: offline wallets (`/offline/issue|redeem`): HMAC-signed carry vouchers, escrowed pool, ledger idempotency defeats double spend.
+- **Phase 5 - operations**: Dockerfiles + compose for the Python stack with persisted SQLite, `/reconciliation` endpoint, `scripts/smoke.sh`, deterministic fraud-test seam (`GUPF_FRAUD_HOUR`).
 
 Everything is still a reference implementation: rails simulated, plumbing real.

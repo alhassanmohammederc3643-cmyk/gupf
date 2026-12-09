@@ -1,7 +1,13 @@
 """Core switch: routing across rails, ISO 20022 message handling, request-to-pay,
 agent-policy and fraud gates, settlement via the ledger. Rails are simulated adapters."""
 from __future__ import annotations
-import json, os, sqlite3, time, threading
+import json, os, sqlite3, sys, time, threading
+
+# Allow `uvicorn services.switch.app:app` from the repo root without setting
+# PYTHONPATH: the shared core lives under libs/.
+_LIBS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "libs"))
+if _LIBS not in sys.path:
+    sys.path.insert(0, _LIBS)
 from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -136,9 +142,11 @@ def _fraud_score(tr: dict) -> dict:
     if os.environ.get("FRAUD_URL", ""):
         r = httpx.post(FRAUD_URL + "/score", json=tr, timeout=10)
         return r.json()
+    hour_override = os.environ.get("GUPF_FRAUD_HOUR")  # test seam; unset in production
     return fraud_mod.score(tr["amount_minor"], tr["debtor"], tr["creditor"],
                            _known_counterparty(tr["debtor"], tr["creditor"]),
-                           _recent_transfers_1h(tr["debtor"]))
+                           _recent_transfers_1h(tr["debtor"]),
+                           hour=int(hour_override) if hour_override is not None else None)
 
 def _policy_decision(tr: dict) -> dict:
     pdt = {"amount_minor": tr["amount_minor"], "rail": tr["rail"],

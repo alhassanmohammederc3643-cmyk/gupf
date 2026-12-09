@@ -1,36 +1,32 @@
-# GUPF sandbox: core switch + fraud hook + Postgres with the production schema.
-# `docker compose up --build` then hit http://localhost:8080/health
+# GUPF sandbox: ledger + switch, one command. `docker compose up --build`
+# then hit http://localhost:8001/health and run `bash scripts/smoke.sh`.
 services:
-  core:
-    image: node:20-alpine
-    working_dir: /app
-    command: ["node", "src/server.js"]
-    volumes:
-      - ./services/core:/app:ro
+  ledger:
+    build:
+      context: .
+      dockerfile: services/ledger/Dockerfile
     environment:
-      PORT: "8080"
-      FRAUD_URL: http://fraud:8090/score
+      LEDGER_DB: /data/ledger.db
+    volumes:
+      - gupf-ledger:/data
     ports:
-      - "8080:8080"
+      - "8000:8000"
+
+  switch:
+    build:
+      context: .
+      dockerfile: services/switch/Dockerfile
+    environment:
+      LEDGER_URL: http://ledger:8000
+      SWITCH_DB: /data/switch.db
+      GUPF_OFFLINE_KEY: ${GUPF_OFFLINE_KEY:-dev-offline-key}
+    volumes:
+      - gupf-switch:/data
+    ports:
+      - "8001:8001"
     depends_on:
-      - fraud
+      - ledger
 
-  fraud:
-    image: python:3.12-alpine
-    working_dir: /app
-    command: ["python", "fraud_service.py"]
-    volumes:
-      - ./services/fraud:/app:ro
-    expose:
-      - "8090"
-
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: gupf
-      POSTGRES_PASSWORD: gupf
-      POSTGRES_DB: gupf
-    volumes:
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-    ports:
-      - "5432:5432"
+volumes:
+  gupf-ledger:
+  gupf-switch:

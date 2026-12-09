@@ -8,6 +8,8 @@ from contextlib import contextmanager
 
 app = FastAPI(title="GUPF Ledger", version="0.1.0")
 
+CAPITAL_ACCOUNT = "ledger:capital"
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts(
   id TEXT PRIMARY KEY, owner TEXT NOT NULL, kind TEXT NOT NULL,
@@ -77,8 +79,14 @@ def create_account(a: AccountIn):
         except sqlite3.IntegrityError:
             raise HTTPException(409, "account exists")
         if a.opening_balance_minor:
+            # Opening balances are capital injections: post them as balanced
+            # double entries against the ledger capital account, so the books
+            # never carry a one-sided line.
+            c.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?,?,?)",
+                      (CAPITAL_ACCOUNT, "Ledger capital", "income", a.currency, _now()))
             c.execute("INSERT INTO entries VALUES (?,?,?,?)", ("open_" + a.id, None, _now(), "opening"))
             _add_line(c, "open_" + a.id, a.id, "credit", a.opening_balance_minor)
+            _add_line(c, "open_" + a.id, CAPITAL_ACCOUNT, "debit", a.opening_balance_minor)
     return {"id": a.id, "balance_minor": balance(a.id)}
 
 @app.post("/entries", status_code=201)
@@ -135,3 +143,15 @@ def history(account_id: str, limit: int = 50):
 
 def _now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+@app.get("/reconciliation")
+def reconciliation():
+    """Ops view: the books must always balance. Sums every debit and credit
+    line posted so far and reports whether they agree."""
+    with db() as c:
+        accounts = c.execute("SELECT COUNT(*) n FROM accounts").fetchone()["n"]
+        entries = c.execute("SELECT COUNT(*) n FROM entries").fetchone()["n"]
+        d = c.execute("SELECT COALESCE(SUM(amount_minor),0) s FROM entry_lines WHERE direction='debit'").fetchone()["s"]
+        cr = c.execute("SELECT COALESCE(SUM(amount_minor),0) s FROM entry_lines WHERE direction='credit'").fetchone()["s"]
+    return {"balanced": d == cr, "debit_minor_total": d, "credit_minor_total": cr,
+            "accounts": accounts, "entries": entries}

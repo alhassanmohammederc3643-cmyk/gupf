@@ -36,7 +36,8 @@ def test_unknown_participant_rejected(switch_stack):
         "amount_minor": 100, "idem_key": "t2"}).json()
     assert r["status"] == "rejected" and "unknown_participant" in r["reason"]
 
-def test_fraud_high_band_rejects(switch_stack):
+def test_fraud_high_band_rejects(switch_stack, monkeypatch):
+    monkeypatch.setenv("GUPF_FRAUD_HOUR", "2")  # force odd-hour scoring, deterministic
     ledger, switch = switch_stack
     r = switch.post("/transfers", json={
         "debtor": {"scheme": "bank", "id": "bank:gcb:main"},
