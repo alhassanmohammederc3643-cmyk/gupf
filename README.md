@@ -23,7 +23,7 @@ docs/flows.md              End-to-end flows (normal transfer, agent payment + ap
 docs/api/openapi.yaml      OpenAPI 3 contract for the switch, wallets and agent endpoints
 libs/gupf_common           Shared core: ISO 20022 codec, agent policy engine + store, fraud
                            scoring, offline wallets, programmable e-Cedi, PAPSS corridors
-services/ledger            Double-entry ledger: SQLite + WAL, idempotent entries, atomic
+services/ledger            Double-entry ledger: SQLite or PostgreSQL, idempotent entries, atomic
                            balanced posts, /reconciliation endpoint
 services/switch            Core switch: multi-rail routing (GIP / GhanaPay / MMI / e-Cedi /
                            RTGS / PAPSS), request-to-pay, agent approvals, audit trail
@@ -32,6 +32,7 @@ services/fraud             Phase 0/1 stdlib fraud hook (the Python switch scores
 scripts/simulate.py        Participant simulator: N participants, M flows, value conservation
 scripts/smoke.sh           End-to-end smoke test against a running stack
 docker-compose.yml         One command: ledger + switch with persistent SQLite volumes
+docker-compose.postgres.yml  Same stack on PostgreSQL (compose override, --profile free)
 .github/workflows/ci.yml   Runs the Python test suite
 ```
 
@@ -58,6 +59,7 @@ Or everything at once with Docker:
 
 ```bash
 docker compose up --build         # ledger on :8000, switch on :8001, SQLite persisted
+docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build   # on PostgreSQL
 bash scripts/smoke.sh             # fund, pay, e-Cedi, PAPSS, reconcile - end to end
 ```
 
@@ -130,5 +132,23 @@ See `docs/blueprint.md` for the full picture and the phased path.
 - **Phase 3 - programmable money + cross-border**: conditional e-Cedi vouchers (`/ecedi/issue|redeem|expire`: purpose locks, per-spend caps, counterparty allow-lists, expiry), PAPSS corridors (`/papss/quote|send`: FX legs, purpose codes, two-leg settlement).
 - **Phase 4 - offline + hardening**: offline wallets (`/offline/issue|redeem`): HMAC-signed carry vouchers, escrowed pool, ledger idempotency defeats double spend.
 - **Phase 5 - operations**: Dockerfiles + compose for the Python stack with persisted SQLite, `/reconciliation` endpoint, `scripts/smoke.sh`, deterministic fraud-test seam (`GUPF_FRAUD_HOUR`).
+- **Phase 6 - storage & contract**: PostgreSQL behind the same SQL path (set `LEDGER_DB` / `SWITCH_DB` to a `postgres://` URL; pg8000 driver, sqlite3-compatible adapter in `libs/gupf_common/db.py`), checked-in OpenAPI contract via `scripts/export_openapi.py`.
 
 Everything is still a reference implementation: rails simulated, plumbing real.
+
+
+## Storage: SQLite or PostgreSQL
+
+Both services read their database from one env var (`LEDGER_DB`, `SWITCH_DB`).
+A plain path is SQLite (default, zero deps); a `postgres://` or
+`postgresql://` URL switches the same SQL to Postgres through the adapter in
+`libs/gupf_common/db.py` (pg8000). Same placeholders, same row access, same
+constraint errors, so there is exactly one code path. Postgres-backed flows
+are integration-tested in `tests/test_postgres.py` (skipped when no server
+is reachable; `GUPF_PG_URL` overrides the address).
+
+## API contract
+
+`api/ledger.json` and `api/switch.json` are the checked-in OpenAPI specs the
+services actually serve (`/openapi.json` on each port). After changing an
+endpoint, regenerate with `python scripts/export_openapi.py`.

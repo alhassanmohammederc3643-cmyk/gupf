@@ -1,10 +1,18 @@
-"""Double-entry ledger service. SQLite, WAL, idempotent entries, atomic balanced posts."""
+"""Double-entry ledger service. SQLite or PostgreSQL, idempotent entries, atomic balanced posts."""
 from __future__ import annotations
-import os, sqlite3, time, threading
+import os, sqlite3, sys, time, threading
+
+# Allow `uvicorn services.ledger.app:app` from the repo root without setting
+# PYTHONPATH: the shared core lives under libs/.
+_LIBS = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "libs"))
+if _LIBS not in sys.path:
+    sys.path.insert(0, _LIBS)
 from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from contextlib import contextmanager
+
+from gupf_common import db as dbmod
 
 app = FastAPI(title="GUPF Ledger", version="0.1.0")
 
@@ -20,7 +28,7 @@ CREATE TABLE IF NOT EXISTS entry_lines(
   entry_id TEXT NOT NULL REFERENCES entries(id),
   account_id TEXT NOT NULL REFERENCES accounts(id),
   direction TEXT NOT NULL CHECK(direction IN ('debit','credit')),
-  amount_minor INTEGER NOT NULL CHECK(amount_minor > 0));
+  amount_minor BIGINT NOT NULL CHECK(amount_minor > 0));
 """
 
 _INITED: set = set()
@@ -28,7 +36,7 @@ _INIT_LOCK = threading.Lock()
 
 @contextmanager
 def db():
-    c = sqlite3.connect(os.environ.get("LEDGER_DB", "ledger.db"), timeout=10)
+    c = dbmod.connect(os.environ.get("LEDGER_DB", "ledger.db"))
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("PRAGMA foreign_keys=ON")
@@ -82,7 +90,7 @@ def create_account(a: AccountIn):
             # Opening balances are capital injections: post them as balanced
             # double entries against the ledger capital account, so the books
             # never carry a one-sided line.
-            c.execute("INSERT OR IGNORE INTO accounts VALUES (?,?,?,?,?)",
+            c.execute("INSERT INTO accounts VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
                       (CAPITAL_ACCOUNT, "Ledger capital", "income", a.currency, _now()))
             c.execute("INSERT INTO entries VALUES (?,?,?,?)", ("open_" + a.id, None, _now(), "opening"))
             _add_line(c, "open_" + a.id, a.id, "credit", a.opening_balance_minor)

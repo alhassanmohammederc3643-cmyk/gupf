@@ -12,6 +12,7 @@ from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from gupf_common import iso20022
+from gupf_common import db as dbmod
 from gupf_common.models import (Party, RTP, RTPRequest, TransferRequest, TransferResult, new_id, now_iso)
 from gupf_common import fraud as fraud_mod
 from gupf_common import policy as policy_mod
@@ -30,16 +31,16 @@ app = FastAPI(title="GUPF Switch", version="0.1.0")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS transfers(
   id TEXT PRIMARY KEY, idem_key TEXT UNIQUE, debtor TEXT, creditor TEXT,
-  amount_minor INTEGER, currency TEXT, rail TEXT, status TEXT, reason TEXT,
+  amount_minor BIGINT, currency TEXT, rail TEXT, status TEXT, reason TEXT,
   pacs008_msg_id TEXT, ledger_entry_id TEXT, created_at TEXT, initiated_by TEXT, agent_id TEXT);
 CREATE TABLE IF NOT EXISTS participants(
   id TEXT PRIMARY KEY, name TEXT, scheme TEXT, rail TEXT, active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS rtp(
-  id TEXT PRIMARY KEY, payee TEXT, amount_minor INTEGER, currency TEXT, reference TEXT,
+  id TEXT PRIMARY KEY, payee TEXT, amount_minor BIGINT, currency TEXT, reference TEXT,
   status TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS ecedi_vouchers(
-  id TEXT PRIMARY KEY, issuer TEXT, amount_minor INTEGER, currency TEXT,
-  conditions_json TEXT, remaining_minor INTEGER, status TEXT, created_at TEXT);
+  id TEXT PRIMARY KEY, issuer TEXT, amount_minor BIGINT, currency TEXT,
+  conditions_json TEXT, remaining_minor BIGINT, status TEXT, created_at TEXT);
 """
 
 SEED_PARTICIPANTS = [
@@ -57,7 +58,7 @@ _INIT_LOCK = threading.Lock()
 
 @contextmanager
 def db():
-    c = sqlite3.connect(os.environ.get("SWITCH_DB", "switch.db"), timeout=10)
+    c = dbmod.connect(os.environ.get("SWITCH_DB", "switch.db"))
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("PRAGMA busy_timeout=10000")
@@ -80,7 +81,7 @@ def db():
 def init():
     with db() as c:
         for pid, name, scheme, rail in SEED_PARTICIPANTS:
-            c.execute("INSERT OR IGNORE INTO participants VALUES (?,?,?,?,1)", (pid, name, scheme, rail))
+            c.execute("INSERT INTO participants VALUES (?,?,?,?,1) ON CONFLICT(id) DO NOTHING", (pid, name, scheme, rail))
 
 init()
 
