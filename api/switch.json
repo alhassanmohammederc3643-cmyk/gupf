@@ -1,0 +1,1142 @@
+{
+  "components": {
+    "schemas": {
+      "ApprovalIn": {
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "approver": {
+            "default": "human",
+            "title": "Approver",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved"
+        ],
+        "title": "ApprovalIn",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "IssueVoucherIn": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "conditions": {
+            "$ref": "#/components/schemas/VoucherConditionsIn",
+            "default": {
+              "allowed_counterparties": [],
+              "purpose": ""
+            }
+          },
+          "currency": {
+            "default": "GHS",
+            "title": "Currency",
+            "type": "string"
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/Party"
+          }
+        },
+        "required": [
+          "issuer",
+          "amount_minor"
+        ],
+        "title": "IssueVoucherIn",
+        "type": "object"
+      },
+      "OfflineIssueIn": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "ttl_seconds": {
+            "default": 604800,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          },
+          "wallet": {
+            "$ref": "#/components/schemas/Party"
+          }
+        },
+        "required": [
+          "wallet",
+          "amount_minor"
+        ],
+        "title": "OfflineIssueIn",
+        "type": "object"
+      },
+      "OfflineRedeemIn": {
+        "properties": {
+          "payee": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "payee"
+        ],
+        "title": "OfflineRedeemIn",
+        "type": "object"
+      },
+      "PapssQuoteIn": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "source_currency": {
+            "default": "GHS",
+            "title": "Source Currency",
+            "type": "string"
+          },
+          "target_currency": {
+            "default": "NGN",
+            "title": "Target Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount_minor"
+        ],
+        "title": "PapssQuoteIn",
+        "type": "object"
+      },
+      "PapssSendIn": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "creditor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "debtor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "purpose": {
+            "default": "P2P",
+            "title": "Purpose",
+            "type": "string"
+          },
+          "source_currency": {
+            "default": "GHS",
+            "title": "Source Currency",
+            "type": "string"
+          },
+          "target_currency": {
+            "default": "NGN",
+            "title": "Target Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "debtor",
+          "creditor",
+          "amount_minor"
+        ],
+        "title": "PapssSendIn",
+        "type": "object"
+      },
+      "Party": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          },
+          "scheme": {
+            "enum": [
+              "bank",
+              "wallet",
+              "ecedi"
+            ],
+            "title": "Scheme",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheme",
+          "id"
+        ],
+        "title": "Party",
+        "type": "object"
+      },
+      "RTP": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "fulfilled_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransferResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payee": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "reference": {
+            "default": "",
+            "title": "Reference",
+            "type": "string"
+          },
+          "rtp_id": {
+            "title": "Rtp Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "open",
+            "enum": [
+              "open",
+              "fulfilled",
+              "expired",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rtp_id",
+          "payee",
+          "amount_minor",
+          "currency"
+        ],
+        "title": "RTP",
+        "type": "object"
+      },
+      "RTPRequest": {
+        "properties": {
+          "amount_minor": {
+            "exclusiveMinimum": 0.0,
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "currency": {
+            "default": "GHS",
+            "title": "Currency",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "payee": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "reference": {
+            "default": "",
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payee",
+          "amount_minor"
+        ],
+        "title": "RTPRequest",
+        "type": "object"
+      },
+      "RedeemVoucherIn": {
+        "properties": {
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "purpose": {
+            "default": "",
+            "title": "Purpose",
+            "type": "string"
+          },
+          "redeemer": {
+            "$ref": "#/components/schemas/Party"
+          }
+        },
+        "required": [
+          "redeemer",
+          "amount_minor"
+        ],
+        "title": "RedeemVoucherIn",
+        "type": "object"
+      },
+      "TransferIn": {
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "creditor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "currency": {
+            "default": "GHS",
+            "title": "Currency",
+            "type": "string"
+          },
+          "debtor": {
+            "$ref": "#/components/schemas/Party"
+          },
+          "end_to_end_id": {
+            "default": "",
+            "title": "End To End Id",
+            "type": "string"
+          },
+          "idem_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idem Key"
+          },
+          "initiated_by": {
+            "default": "human",
+            "title": "Initiated By",
+            "type": "string"
+          },
+          "purpose": {
+            "default": "",
+            "title": "Purpose",
+            "type": "string"
+          },
+          "rail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rail"
+          }
+        },
+        "required": [
+          "debtor",
+          "creditor",
+          "amount_minor"
+        ],
+        "title": "TransferIn",
+        "type": "object"
+      },
+      "TransferResult": {
+        "properties": {
+          "fraud": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraud"
+          },
+          "ledger_entry_id": {
+            "default": "",
+            "title": "Ledger Entry Id",
+            "type": "string"
+          },
+          "pacs002_status": {
+            "default": "",
+            "title": "Pacs002 Status",
+            "type": "string"
+          },
+          "pacs008_msg_id": {
+            "default": "",
+            "title": "Pacs008 Msg Id",
+            "type": "string"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy"
+          },
+          "rail": {
+            "enum": [
+              "gip",
+              "ghanapay",
+              "mmi",
+              "ecedi"
+            ],
+            "title": "Rail",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "settled",
+              "pending",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "transfer_id": {
+            "title": "Transfer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transfer_id",
+          "status",
+          "rail"
+        ],
+        "title": "TransferResult",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VoucherConditionsIn": {
+        "properties": {
+          "allowed_counterparties": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Counterparties",
+            "type": "array"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "max_single_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Single Minor"
+          },
+          "purpose": {
+            "default": "",
+            "title": "Purpose",
+            "type": "string"
+          }
+        },
+        "title": "VoucherConditionsIn",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "GUPF Switch",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/ecedi/issue": {
+      "post": {
+        "operationId": "issue_voucher_ecedi_issue_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueVoucherIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Issue Voucher"
+      }
+    },
+    "/ecedi/{voucher_id}": {
+      "get": {
+        "operationId": "get_voucher_ecedi__voucher_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voucher_id",
+            "required": true,
+            "schema": {
+              "title": "Voucher Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Voucher"
+      }
+    },
+    "/ecedi/{voucher_id}/expire": {
+      "post": {
+        "operationId": "expire_voucher_ecedi__voucher_id__expire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voucher_id",
+            "required": true,
+            "schema": {
+              "title": "Voucher Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Expire Voucher"
+      }
+    },
+    "/ecedi/{voucher_id}/redeem": {
+      "post": {
+        "operationId": "redeem_voucher_ecedi__voucher_id__redeem_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voucher_id",
+            "required": true,
+            "schema": {
+              "title": "Voucher Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemVoucherIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Redeem Voucher"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/offline/issue": {
+      "post": {
+        "operationId": "offline_issue_offline_issue_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineIssueIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offline Issue"
+      }
+    },
+    "/offline/redeem": {
+      "post": {
+        "operationId": "offline_redeem_offline_redeem_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineRedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offline Redeem"
+      }
+    },
+    "/papss/quote": {
+      "post": {
+        "operationId": "papss_quote_papss_quote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PapssQuoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Papss Quote"
+      }
+    },
+    "/papss/send": {
+      "post": {
+        "operationId": "papss_send_papss_send_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PapssSendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Papss Send"
+      }
+    },
+    "/participants": {
+      "get": {
+        "operationId": "participants_participants_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Participants"
+      }
+    },
+    "/request-to-pay": {
+      "post": {
+        "operationId": "create_rtp_request_to_pay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RTPRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RTP"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Rtp"
+      }
+    },
+    "/request-to-pay/{rtp_id}": {
+      "get": {
+        "operationId": "get_rtp_request_to_pay__rtp_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rtp_id",
+            "required": true,
+            "schema": {
+              "title": "Rtp Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RTP"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rtp"
+      }
+    },
+    "/request-to-pay/{rtp_id}/fulfill": {
+      "post": {
+        "operationId": "fulfill_rtp_request_to_pay__rtp_id__fulfill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rtp_id",
+            "required": true,
+            "schema": {
+              "title": "Rtp Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "idem_key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idem Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Party"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fulfill Rtp"
+      }
+    },
+    "/transfers": {
+      "post": {
+        "operationId": "transfers_transfers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transfers"
+      }
+    },
+    "/transfers/{transfer_id}": {
+      "get": {
+        "operationId": "get_transfer_transfers__transfer_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Transfer"
+      }
+    },
+    "/transfers/{transfer_id}/approve": {
+      "post": {
+        "operationId": "approve_transfers__transfer_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve"
+      }
+    }
+  }
+}

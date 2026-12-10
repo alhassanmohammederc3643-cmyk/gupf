@@ -1,0 +1,36 @@
+# Postgres profile: run with
+#   docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build
+# LEDGER_DB / SWITCH_DB switch to postgres URLs; plain paths keep SQLite.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: gupf
+      POSTGRES_PASSWORD: gupf
+      POSTGRES_DB: gupf
+    volumes:
+      - gupf-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gupf"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  ledger:
+    environment:
+      LEDGER_DB: postgresql://gupf:gupf@postgres:5432/gupf
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  switch:
+    environment:
+      SWITCH_DB: postgresql://gupf:gupf@postgres:5432/gupf
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ledger:
+        condition: service_started
+
+volumes:
+  gupf-pg:
