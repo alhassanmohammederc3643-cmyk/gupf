@@ -115,5 +115,5 @@ def test_callbacks_record_and_close(ml_stack):
     assert qcb.json()["ok"]
     assert ml.put(f"/callbacks/transfers/{hub_id}/fulfil", json={"state": "COMMITTED"}).json()["ok"]
     rec = ml.get(f"/transfers/{r['transfer_id']}").json()
-    assert rec["status"] == "settled" and len(rec["callbacks"]) == 1
-    assert rec["callbacks"][0]["kind"] == "transfer"
+    assert rec["status"] == "settled" and len(rec["callbacks"]) == 2
+    assert {c["kind"] for c in rec["callbacks"]} == {"quote", "transfer"}
