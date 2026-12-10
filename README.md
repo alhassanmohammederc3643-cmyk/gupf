@@ -27,6 +27,8 @@ services/ledger            Double-entry ledger: SQLite or PostgreSQL, idempotent
                            balanced posts, /reconciliation endpoint
 services/switch            Core switch: multi-rail routing (GIP / GhanaPay / MMI / e-Cedi /
                            RTGS / PAPSS), request-to-pay, agent approvals, audit trail
+services/mojaloop          Mojaloop corridor: FSPIOP-style adapter (parties, quotes, transfers,
+                           callbacks) plus the simulated hub it talks to
 services/core              Phase 0/1 Node.js sandbox, kept for reference
 services/fraud             Phase 0/1 stdlib fraud hook (the Python switch scores in-process)
 scripts/simulate.py        Participant simulator: N participants, M flows, value conservation
@@ -43,7 +45,7 @@ Python 3.11+:
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
-pytest                            # the full suite, 40 tests
+pytest                            # the full suite, 51 tests
 python scripts/simulate.py 8 40   # participant simulator: flows + value conservation
 ```
 
@@ -53,14 +55,16 @@ Run the stack locally:
 LEDGER_DB=/tmp/ledger.db uvicorn services.ledger.app:app --port 8000
 LEDGER_DB=/tmp/ledger.db SWITCH_DB=/tmp/switch.db \
 LEDGER_URL=http://localhost:8000 uvicorn services.switch.app:app --port 8001
+HUB_DB=/tmp/hub.db uvicorn services.mojaloop.hub:app --port 8003
+ML_DB=/tmp/mojaloop.db uvicorn services.mojaloop.app:app --port 8002
 ```
 
 Or everything at once with Docker:
 
 ```bash
-docker compose up --build         # ledger on :8000, switch on :8001, SQLite persisted
+docker compose up --build         # ledger :8000, switch :8001, mojaloop :8002 (hub :8003)
 docker compose -f docker-compose.yml -f docker-compose.postgres.yml up --build   # on PostgreSQL
-bash scripts/smoke.sh             # fund, pay, e-Cedi, PAPSS, reconcile - end to end
+bash scripts/smoke.sh             # fund, pay, e-Cedi, PAPSS, Mojaloop, reconcile - end to end
 ```
 
 ### 60-second tour
@@ -84,7 +88,12 @@ curl -X POST localhost:8001/request-to-pay/<rtp_id>/fulfil
 curl -X POST localhost:8001/ecedi/issue  -d '{"issuer":{"scheme":"ecedi","id":"ecedi:issuer:1"},"amount_minor":20000,"conditions":{"purpose":"school_fees"}}'
 curl -X POST localhost:8001/papss/quote  -d '{"amount_minor":10000,"source_currency":"GHS","target_currency":"NGN"}'
 
-# 5. prove the books balance
+# 5. cross-border over the Mojaloop corridor: who is behind the MSISDN, then send
+curl -X POST localhost:8002/mojaloop/lookup    -d '{"type":"MSISDN","id":"2348012345678"}'
+curl -X POST localhost:8002/mojaloop/quote     -d '{"payee_id":"2348012345678","amount_minor":10000,"source_currency":"GHS"}'
+curl -X POST localhost:8002/mojaloop/transfer  -d '{"debtor":{"scheme":"wallet","id":"wallet:ama:main"},"payee_id":"2348012345678","amount_minor":2500,"source_currency":"GHS"}'
+
+# 6. prove the books balance
 curl localhost:8000/reconciliation
 ```
 
@@ -110,7 +119,7 @@ curl -X POST localhost:8001/transfers/<transfer_id>/approve -d '{"approved":true
 | PAPSS cross-border corridors (quotes, FX legs, two-leg settlement) | Working + tested |
 | Offline wallets (HMAC carry vouchers, escrowed pool, double-spend-proof) | Working + tested |
 | Production schema, OpenAPI contract, governance model | Specified, ready to build against |
-| Mojaloop adapter + real deployment | See docs/blueprint.md §8 — use upstream Mojaloop sandboxes |
+| Mojaloop corridor adapter (FSPIOP parties, quotes, transfers, callbacks, two-leg settlement) | Working + tested (simulated hub; ML_HUB_URL points at a real connector) |
 
 ## Design invariants
 
@@ -132,6 +141,7 @@ See `docs/blueprint.md` for the full picture and the phased path.
 - **Phase 3 - programmable money + cross-border**: conditional e-Cedi vouchers (`/ecedi/issue|redeem|expire`: purpose locks, per-spend caps, counterparty allow-lists, expiry), PAPSS corridors (`/papss/quote|send`: FX legs, purpose codes, two-leg settlement).
 - **Phase 4 - offline + hardening**: offline wallets (`/offline/issue|redeem`): HMAC-signed carry vouchers, escrowed pool, ledger idempotency defeats double spend.
 - **Phase 5 - operations**: Dockerfiles + compose for the Python stack with persisted SQLite, `/reconciliation` endpoint, `scripts/smoke.sh`, deterministic fraud-test seam (`GUPF_FRAUD_HOUR`).
+- **Phase 7 - cross-border over Mojaloop**: `services/mojaloop` adapter speaks FSPIOP-style parties / quotes / transfers with hub callbacks, settles every committed transfer in two ledger legs (`ml:fx:*` floats), and reuses the PAPSS demo rates so both corridors agree. `ML_HUB_URL` empty runs the simulated hub; point it at a real Mojaloop connector to go live.
 - **Phase 6 - storage & contract**: PostgreSQL behind the same SQL path (set `LEDGER_DB` / `SWITCH_DB` to a `postgres://` URL; pg8000 driver, sqlite3-compatible adapter in `libs/gupf_common/db.py`), checked-in OpenAPI contract via `scripts/export_openapi.py`.
 
 Everything is still a reference implementation: rails simulated, plumbing real.
