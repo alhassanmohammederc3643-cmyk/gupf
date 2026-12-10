@@ -1,5 +1,6 @@
-# GUPF sandbox: ledger + switch, one command. `docker compose up --build`
-# then hit http://localhost:8001/health and run `bash scripts/smoke.sh`.
+# GUPF sandbox: ledger + switch + Mojaloop corridor, one command.
+# `docker compose up --build`, then hit http://localhost:8001/health and run
+# `bash scripts/smoke.sh`.
 services:
   ledger:
     build:
@@ -27,6 +28,35 @@ services:
     depends_on:
       - ledger
 
+  mojaloop-hub:
+    build:
+      context: .
+      dockerfile: services/mojaloop/Dockerfile.hub
+    environment:
+      HUB_DB: /data/hub.db
+    volumes:
+      - gupf-hub:/data
+    ports:
+      - "8003:8003"
+
+  mojaloop:
+    build:
+      context: .
+      dockerfile: services/mojaloop/Dockerfile
+    environment:
+      LEDGER_URL: http://ledger:8000
+      ML_HUB_URL: http://mojaloop-hub:8003
+      ML_DB: /data/mojaloop.db
+    volumes:
+      - gupf-mojaloop:/data
+    ports:
+      - "8002:8002"
+    depends_on:
+      - ledger
+      - mojaloop-hub
+
 volumes:
   gupf-ledger:
   gupf-switch:
+  gupf-hub:
+  gupf-mojaloop:
