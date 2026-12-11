@@ -45,11 +45,11 @@ from contextlib import contextmanager
 
 @contextmanager
 def db():
-    c = dbmod.connect(HUB_DB)
+    path = os.environ.get("HUB_DB", HUB_DB)
+    c = dbmod.connect(path)
     c.row_factory = sqlite3.Row
-    if dbmod.is_postgres(HUB_DB):
+    if dbmod.is_postgres(path):
         c.execute("SET statement_timeout = 10000")
-    path = HUB_DB
     if path not in _INITED:
         with _INIT_LOCK:
             if path not in _INITED:

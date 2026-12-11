@@ -119,7 +119,7 @@ curl -X POST localhost:8001/transfers/<transfer_id>/approve -d '{"approved":true
 | PAPSS cross-border corridors (quotes, FX legs, two-leg settlement) | Working + tested |
 | Offline wallets (HMAC carry vouchers, escrowed pool, double-spend-proof) | Working + tested |
 | Production schema, OpenAPI contract, governance model | Specified, ready to build against |
-| Mojaloop corridor adapter (FSPIOP parties, quotes, transfers, callbacks, two-leg settlement) | Working + tested (simulated hub; ML_HUB_URL points at a real connector) |
+| Mojaloop corridor adapter (FSPIOP parties, quotes, transfers, callbacks, two-leg settlement) | Working + tested (simulated hub AND real-hub FSPIOP mode, 7 async tests) |
 
 ## Design invariants
 
@@ -141,7 +141,7 @@ See `docs/blueprint.md` for the full picture and the phased path.
 - **Phase 3 - programmable money + cross-border**: conditional e-Cedi vouchers (`/ecedi/issue|redeem|expire`: purpose locks, per-spend caps, counterparty allow-lists, expiry), PAPSS corridors (`/papss/quote|send`: FX legs, purpose codes, two-leg settlement).
 - **Phase 4 - offline + hardening**: offline wallets (`/offline/issue|redeem`): HMAC-signed carry vouchers, escrowed pool, ledger idempotency defeats double spend.
 - **Phase 5 - operations**: Dockerfiles + compose for the Python stack with persisted SQLite, `/reconciliation` endpoint, `scripts/smoke.sh`, deterministic fraud-test seam (`GUPF_FRAUD_HOUR`).
-- **Phase 7 - cross-border over Mojaloop**: `services/mojaloop` adapter speaks FSPIOP-style parties / quotes / transfers with hub callbacks, settles every committed transfer in two ledger legs (`ml:fx:*` floats), and reuses the PAPSS demo rates so both corridors agree. `ML_HUB_URL` empty runs the simulated hub; point it at a real Mojaloop connector to go live.
+- **Phase 7 - cross-border over Mojaloop**: `services/mojaloop` adapter speaks FSPIOP-style parties / quotes / transfers with hub callbacks, settles every committed transfer in two ledger legs (`ml:fx:*` floats), and reuses the PAPSS demo rates so both corridors agree. `ML_HUB_URL` empty runs the simulated hub synchronously. Point it at a real Mojaloop connector and the adapter goes FSPIOP-native: signed interoperability headers, async 202s, party/quote/transfer callbacks, error and abort handling, with settlement still in two ledger legs on transfer fulfilment. `tests/test_fspiop.py` runs the async chain against a fake hub that answers like a real connector.
 - **Phase 6 - storage & contract**: PostgreSQL behind the same SQL path (set `LEDGER_DB` / `SWITCH_DB` to a `postgres://` URL; pg8000 driver, sqlite3-compatible adapter in `libs/gupf_common/db.py`), checked-in OpenAPI contract via `scripts/export_openapi.py`.
 
 Everything is still a reference implementation: rails simulated, plumbing real.
